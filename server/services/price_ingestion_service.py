@@ -93,24 +93,26 @@ class PriceIngestionService:
             try:
                 result = provider.fetch(PriceQuery(commodity_id="", price_type="", region_level="nasional"))
             except ProviderFetchError as fetch_err:
+                # run_id WAJIB ditutup — kalau tidak, baris 'running' tertinggal
+                # dan single-flight memblokir semua run berikutnya selamanya.
                 self._repo.record_ingest_run(
-                    source_id, "failed", notes=f"error_category={fetch_err.category}"
+                    source_id, "failed", notes=f"error_category={fetch_err.category}", run_id=run_id
                 )
                 return {"accepted": True, "run_id": run_id, "status": "failed", "inserted": 0, "error_category": fetch_err.category}
 
             if result.access is not None:
                 self._repo.record_ingest_run(
-                    source_id, "skipped", notes="SOURCE_ACCESS_UNCONFIRMED — adapter menolak."
+                    source_id, "skipped", notes="SOURCE_ACCESS_UNCONFIRMED — adapter menolak.", run_id=run_id
                 )
                 return {"accepted": True, "run_id": run_id, "status": "skipped", "inserted": 0}
             observations = self._normalize_batch(source_id, result)
             inserted = self._repo.upsert_observations(observations, run_id)
-            self._repo.record_ingest_run(source_id, "success", notes=f"inserted={inserted}")
+            self._repo.record_ingest_run(source_id, "success", notes=f"inserted={inserted}", run_id=run_id)
             return {"accepted": True, "run_id": run_id, "status": "success", "inserted": inserted}
         except Exception as exc:  # noqa: BLE001 — kategori saja, tanpa kredensial
             category = getattr(exc, "category", None) or "server_error"
             self._repo.record_ingest_run(
-                source_id, "failed", notes=f"error_category={category}"
+                source_id, "failed", notes=f"error_category={category}", run_id=run_id
             )
             raise
         finally:

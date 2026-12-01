@@ -313,3 +313,65 @@ class TestCronEndpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestStaleLockTakeover(unittest.TestCase):
+    """Run 'running' yang mati (>15 menit) TIDAK boleh memblokir ingest selamanya."""
+
+    def _make_service(self, repo):
+        from server.integrations.base import SourceRegistry
+        from server.services.price_ingestion_service import PriceIngestionService
+        from server.services.price_single_flight import RepositorySingleFlight
+
+        class _P:
+            source_id = "sp2kp"
+            enabled = True
+
+            def fetch(self, query):
+                from server.integrations.base import PriceFetchResult
+
+                return PriceFetchResult(source_id="sp2kp", observations=[])
+            def health(self):
+                return {"state": "ok"}
+
+        registry = SourceRegistry(config=PriceIntegrationConfig(sp2kp_enabled=True, ingest_enabled=True), providers={"sp2kp": _P()})
+        flight = RepositorySingleFlight(repo)
+        service = PriceIngestionService(
+            registry=registry, repository=repo, ingest_enabled=True, single_flight=flight,
+        )
+        return service, flight
+
+    def test_inmemory_single_flight_stale_lock_taken_over(self):
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+        from server.config.price_config import PriceIntegrationConfig
+        from server.repositories.price_repository import InMemoryPriceRepository
+
+        repo = InMemoryPriceRepository()
+        # simulasi run yang mati: 'running' sejak 20 menit lalu
+        stale_id = repo.record_ingest_run("sp2pk", "running")
+        repo._runs[-1]["source_id"] = "sp2kp"
+        repo._runs[-1]["started_at"] = (_dt.now(_tz.utc) - _td(seconds=1200)).isoformat()
+
+        run_id, acquired = InMemorySingleFlight().__dict__ and (None, None) or (None, None)  # noqa: placeholder
+        service, _ = self._make_service(repo)
+        result = service.run_ingest("sp2kp")
+        self.assertEqual(result["status"], "success")  # tidak lagi single_flight_skipped
+        taken_over = [r for r in repo._runs if (r.get("notes") or "").startswith("STALE_LOCK_TAKEOVER")]
+        self.assertEqual(len(taken_over), 1)
+        self.assertEqual(taken_over[0]["status"], "failed")
+
+    def test_inmemory_single_flight_fresh_lock_respected(self):
+        from datetime import datetime as _dt, timezone as _tz
+
+        from server.repositories.price_repository import InMemoryPriceRepository
+
+        repo = InMemoryPriceRepository()
+        service, _ = self._make_service(repo)
+        service.run_ingest("sp2kp")
+        # Run selesai HARUS menutup baris 'running' — tidak boleh ada yang tertinggal
+        running_left = [r for r in repo._runs if r["status"] == "running"]
+        self.assertEqual(running_left, [])
+        # pemegang lain baru saja mulai (fresh 'running' di repo) → run kedua dilompati
+        repo.record_ingest_run("sp2kp", "running")
+        result2 = service.run_ingest("sp2kp")
+        self.assertEqual(result2["status"], "single_flight_skipped")

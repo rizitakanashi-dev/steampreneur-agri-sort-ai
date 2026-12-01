@@ -83,10 +83,14 @@ services:
         while true; do
           if [ "$$first" -eq 0 ]; then sleep 120; first=1; fi
           echo "[$(date -u +%FT%TZ)] POST /api/v1/prices/cron/refresh"
-          curl -s -m 180 -X POST "http://api:8000/api/v1/prices/cron/refresh?source_id=sp2kp" \
-            -H "X-Price-Cron-Secret: $$SECRET" | head -c 300
-          echo
-          sleep 21600
+          RES=$(curl -s -m 240 -X POST "http://api:8000/api/v1/prices/cron/refresh?source_id=sp2kp" \
+            -H "X-Price-Cron-Secret: $$SECRET")
+          echo "$$RES" | head -c 300; echo
+          # sukses -> tunggu 6 jam; gagal/skip (single-flight/restart) -> retry 15 menit
+          case "$$RES" in
+            *status\":\"success*|*status\":\"success*) sleep 21600 ;;
+            *) sleep 900 ;;
+          esac
         done
 
 volumes:
