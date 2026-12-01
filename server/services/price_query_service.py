@@ -48,13 +48,17 @@ from server.services.price_normalization import (
 )
 
 # Ketersediaan komoditas per sumber dari EVIDENCE #38/#39 (bukan asumsi):
+# Ketersediaan komoditas per sumber — None = diterbitkan sumber.
+# SP2KP: diverifikasi dari kolom `Nama Varian` dataset resmi bulanan (data.go.id):
+# Cabai Rawit Hijau, Cabai Rawit Merah, Cabai Merah Keriting, Tomat DITERBITKAN;
+# hanya Terung yang tidak masuk daftar pantauan SP2KP.
 SOURCE_COMMODITY_SUPPORT: Dict[str, Dict[str, Optional[str]]] = {
     "sp2kp": {
         "cabai_rawit_hijau": None,
-        "cabai_merah_keriting": "Daftar komoditas nasional SP2KP tidak memuat komoditas ini (#39).",
-        "cabai_rawit_merah": "Daftar komoditas nasional SP2KP tidak memuat komoditas ini (#39).",
+        "cabai_merah_keriting": None,
+        "cabai_rawit_merah": None,
         "tomat": None,
-        "terung": "Daftar komoditas nasional SP2KP tidak memuat Terung (#39).",
+        "terung": "SP2KP tidak memantau Terung — label `Nama Varian` dataset resminya tidak memuat komoditas ini (#39).",
     },
     "sipashorti": {
         commodity_id: "Akses sumber belum terkonfirmasi (#38)."
